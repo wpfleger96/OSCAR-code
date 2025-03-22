@@ -29,6 +29,8 @@
 #include <QFontMetrics>
 #include <QLabel>
 #include <QMutexLocker>
+#include <QFileDialog>
+#include <QDesktopServices>
 
 #include <cmath>
 
@@ -187,10 +189,17 @@ Daily::Daily(QWidget *parent,gGraphView * shared)
     layout2->setContentsMargins(0, 0, 0, 0);
     widget->setLayout(layout2);
 
+    btnExportJson = new QPushButton(widget);
+    btnExportJson->setText(tr("Share Sessions"));
+    btnExportJson->setIcon(QIcon(":/icons/share.png"));
+    btnExportJson->setToolTip(tr("Share your OSCAR session with other users on Oscar Cloud Viewer"));
+    connect(btnExportJson, &QPushButton::clicked, this, [=](){onShareSessionClick();});
+
     webView=new MyTextBrowser(widget);
     webView->setOpenLinks(false);
     layout2->insertWidget(0,webView, 1);
-    layout2->insertWidget(1,sessionbar,0);
+    layout2->insertWidget(1, btnExportJson, 0);
+    layout2->insertWidget(2,sessionbar,0);
     // add the sessionbar after it.
 
     ui->tabWidget->insertTab(0, widget, QIcon(), tr("Details"));
@@ -552,7 +561,7 @@ Daily::~Daily()
     disconnect(GraphView, SIGNAL(updateRange(double,double)), this, SLOT(on_RangeUpdate(double,double)));
     disconnect(GraphView, SIGNAL(GraphsChanged()), this, SLOT(updateGraphCombo()));
 
-    disconnect(sessionbar, SIGNAL(sessionClicked(Session*)), this, SLOT(doToggleSession(Session*)));
+    disconnect(sessionbar, SIGNAL(sessionClicked(Session*)), this, SLOT(doToggleSession(Session*)));    
     disconnect(webView,SIGNAL(anchorClicked(QUrl)),this,SLOT(Link_clicked(QUrl)));
     ui->JournalNotes->removeEventFilter(this);
 
@@ -566,6 +575,7 @@ Daily::~Daily()
     delete ui;
     delete icon_on;
     delete icon_off;
+
     if (saveGraphLayoutSettings!=nullptr) delete saveGraphLayoutSettings;
     delete dailySearchTab;
 }
@@ -588,6 +598,39 @@ bool Daily::rejectToggleSessionEnable( Session*sess) {
     }
     sess->setEnabled(!sess->enabled());
     return false;
+}
+
+void Daily::onShareSessionClick()
+{
+    if (lastcpapday == nullptr || !lastcpapday->hasEnabledSessions()){
+        QMessageBox::warning(this, STR_MessageBox_Warning, tr("There are no enabled sessions to export"),
+                    QMessageBox::Ok, QMessageBox::Ok);
+        return;
+    }
+
+    QString proposedFilename = previous_date.toString(Qt::ISODate);
+    proposedFilename += ".json.gz";
+    QString folder = mainwin->profilePath(STR_PREF_LastExportJsonPath);
+
+    QString name = QFileDialog::getSaveFileName(this, tr("Select file to export to"),
+                   folder + QDir::separator() + proposedFilename, tr("CSV Files (*.csv)"));
+    if (name.isEmpty()) {
+        return;
+    }
+
+    if (!name.toLower().endsWith(".gz")) {
+        name += ".json.gz";
+    }
+
+    folder = QFileInfo(name).absolutePath();
+    mainwin->saveProfilePath(STR_PREF_LastExportJsonPath,folder);
+
+    lastcpapday->exportJson(name);
+    mainwin->Notify(tr("Exported sessions for sharing.\nShare with others on oscarsleep.org"), tr("Export Success"));
+
+    if (QMessageBox::question(this, STR_MessageBox_Question, tr("Would you like to share your session on the web?"),
+            QMessageBox::Yes|QMessageBox::No, QMessageBox::Yes) == QMessageBox::Yes )
+        QDesktopServices::openUrl(QUrl("https://oscarsleep.org/upload?from=OSCAR"));
 }
 
 void Daily::doToggleSession(Session * sess)
@@ -1728,6 +1771,8 @@ QVariant MyTextBrowser::loadResource(int type, const QUrl &url)
 }
 
 
+
+
 void Daily::Load(QDate date)
 {
     qDebug() << "Daily::Load called for" << date.toString() << "using" << QApplication::font().toString();
@@ -1996,7 +2041,9 @@ void Daily::Load(QDate date)
             }
         } // if (journal->settings.contains(Bookmark_Start))
     } // if (journal)
+
 }
+
 
 void Daily::UnitsChanged()
 {
