@@ -613,7 +613,7 @@ void Daily::onShareSessionClick()
     QString folder = mainwin->profilePath(STR_PREF_LastExportJsonPath);
 
     QString name = QFileDialog::getSaveFileName(this, tr("Select file to export to"),
-                   folder + QDir::separator() + proposedFilename, tr("CSV Files (*.csv)"));
+                   folder + QDir::separator() + proposedFilename, tr("OSCAR Session Share Files (*.json.gz)"));
     if (name.isEmpty()) {
         return;
     }
