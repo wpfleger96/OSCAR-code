@@ -70,5 +70,6 @@
         <file>icons/empty_box.png</file>
         <file>icons/resvent.png</file>
         <file>icons/bmc.png</file>
+        <file>icons/share.png</file>
     </qresource>
 </RCC>

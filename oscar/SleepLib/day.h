@@ -239,6 +239,8 @@ class Day
     //! \brief Returns a list of device specific channels of supplied types, according to channel orders
     QList<ChannelID> getSortedMachineChannels(MachineType type, quint32 chantype);
 
+    bool exportJson(QString filename);
+
     // Some ugly CPAP specific stuff
     int getCPAPMode();
     QString getCPAPModeStr();

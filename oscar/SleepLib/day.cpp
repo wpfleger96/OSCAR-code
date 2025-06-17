@@ -16,6 +16,9 @@
 #include <cmath>
 #include <limits>
 #include <QDebug>
+#include <QJsonObject>
+#include <QJsonArray>
+#include <QJsonDocument>
 
 #include "day.h"
 #include "profiles.h"
@@ -1317,6 +1320,174 @@ QList<ChannelID> Day::getSortedMachineChannels(quint32 chantype)
         channels.append(code);
     }
     return channels;
+}
+
+bool Day::exportJson(QString filename)
+{
+    if (!this->hasEnabledSessions())
+        return false;
+
+    QJsonArray jsonSessions;
+
+    double jsonTime = 0;
+
+    auto totalStart = std::chrono::high_resolution_clock::now();
+
+    for (auto & session : this->sessions)
+    {
+        if (!session->enabled())
+            continue;
+
+        QJsonArray channels;
+        QJsonArray machineSettingsArray;
+
+
+
+        auto & evts = session->eventlist;
+        for (auto & evtItmKey : evts.keys())
+        {
+            auto beginTime = std::chrono::high_resolution_clock::now();
+            auto & channel = schema::channel[evtItmKey];
+            auto & evtItm = session->eventlist[evtItmKey];
+            auto end = std::chrono::high_resolution_clock::now();
+
+            //beginTime = std::chrono::high_resolution_clock::now();
+            int totalSamples = 0;
+
+            QJsonObject jsonChannel;
+            jsonChannel.insert("Name", channel.fullname());
+            jsonChannel.insert("Description", channel.description());
+            jsonChannel.insert("Label", channel.label());
+            jsonChannel.insert("Code", channel.code());
+            jsonChannel.insert("Units", channel.units());
+            jsonChannel.insert("Type", channel.type());
+
+            QVariantList dataVariants;
+            QVariantList timeVariants;
+
+            for (auto & evtDataItem : evtItm)
+            {
+                jsonChannel.insert("StartTime", evtDataItem->first());
+                jsonChannel.insert("EndTime", evtDataItem->last());
+
+                auto sampleInterval = (evtDataItem->last() - evtDataItem->first()) / (float)evtDataItem[0].count();
+                qDebug() << "Channel " << channel.fullname() << " data sample interval " << sampleInterval;
+
+                dataVariants.reserve(evtDataItem->count());
+                timeVariants.reserve(evtDataItem->count());
+                totalSamples += evtDataItem->count();
+
+                for (quint32 i = 0; i < evtDataItem->count(); i++)
+                {
+                    dataVariants.append(QVariant(evtDataItem->data(i)));
+                    timeVariants.append(QVariant(evtDataItem->time(i)));
+                }
+            }
+
+            QJsonArray dataArr = QJsonArray::fromVariantList(dataVariants);
+            QJsonArray timeArr = QJsonArray::fromVariantList(timeVariants);
+
+
+            jsonChannel.insert("Data", dataArr);
+            jsonChannel.insert("Time", timeArr);
+
+            channels.append(jsonChannel);
+
+            end = std::chrono::high_resolution_clock::now();
+            jsonTime += (std::chrono::duration<double, std::milli>(end-beginTime).count());
+            qDebug() << QString() << "Adding channel " << channel.fullname() << " with " << totalSamples << " samples took " << (std::chrono::duration<double, std::milli>(end-beginTime).count()) << " ms";
+            auto totalEnd = std::chrono::high_resolution_clock::now();
+            qDebug() << QString() << "Total timestamp at " << (std::chrono::duration<double, std::milli>(totalEnd-totalStart).count()) << " ms.";
+        }
+
+        auto totalEnd = std::chrono::high_resolution_clock::now();
+        qDebug() << QString() << "Getting all json channels timestamp at " << (std::chrono::duration<double, std::milli>(totalEnd-totalStart).count()) << " ms. Generating JSON string";
+
+        QJsonObject jsonSession;
+        jsonSession.insert("Channels", channels);
+
+
+        for (auto & settingKey : session->settings.keys())
+        {
+            auto & chan = schema::channel[settingKey];
+            auto & setting = session->settings[settingKey];
+            QJsonObject machineSettings;
+            machineSettings.insert("Code", chan.code());
+            machineSettings.insert("Description", chan.description());
+            machineSettings.insert("Label", chan.label());
+
+            QString data;
+
+            if (chan.datatype() == schema::LOOKUP) {
+                int value = setting.toInt();
+                data = chan.option(value);
+                if (data.isEmpty()) {
+                    data = QString().number(value) + " " + chan.units();;
+                }
+            } else if (chan.datatype() == schema::BOOL) {
+                data = (setting.toBool() ? STR_TR_Yes : STR_TR_No);
+            } else if (chan.datatype() == schema::DOUBLE) {
+                data = QString().number(setting.toDouble(),'f',2) + " "+chan.units();
+            } else if (chan.datatype() == schema::DEFAULT) {
+                // Check for any options that override the default numeric display.
+                int value = setting.toInt();
+                data = chan.option(value);
+                if (data.isEmpty()) {
+                    data = QString().number(setting.toDouble(),'f',2) + " "+chan.units();
+                }
+            } else {
+
+                data = setting.toString() + " "+ chan.units();
+            }
+
+
+           machineSettings.insert("Value", data);
+           machineSettingsArray.append(machineSettings);
+
+        }
+
+        jsonSession.insert("MachineSettings", machineSettingsArray);
+        jsonSession.insert("SessionStart", session->realFirst());
+        jsonSession.insert("SessionEnd", session->realLast());
+
+        QString machineType = "Unknown";
+        switch (session->machine()->type())
+        {
+            case MT_CPAP: machineType = "CPAP"; break;
+            case MT_OXIMETER: machineType = "Oximeter"; break;
+            case MT_POSITION: machineType = "Position"; break;
+            case MT_SLEEPSTAGE: machineType = "SleepStage"; break;
+            case MT_JOURNAL: machineType = "Journal"; break;
+            default: machineType = "Unknown";
+        }
+        jsonSession.insert("MachineType", machineType);
+
+        session->machine()->type();
+
+        auto machine = session->machine();
+        jsonSession.insert("MachineModel", machine->model());
+        jsonSession.insert("MachineBrand", machine->brand());
+
+        jsonSessions.append(jsonSession);
+    }
+
+
+    QJsonObject docRoot;
+    docRoot.insert("Sessions", jsonSessions);
+
+    QJsonDocument jsonDoc;
+    jsonDoc.setObject(docRoot);
+    auto x = jsonDoc.toJson();
+
+    auto totalEnd = std::chrono::high_resolution_clock::now();
+    qDebug() << QString() << "Total JSON time took " << (std::chrono::duration<double, std::milli>(totalEnd-totalStart).count()) << " ms with length of " << x.length() << ". Json time sum " << jsonTime << " ms";
+
+    gzFile gz = gzopen(filename.toLatin1(), "wb");
+    gzwrite(gz, x.data(), x.size());
+    gzclose(gz);
+
+    qDebug() << "Exported day as JSON with length " << x.length();
+    return true;
 }
 
 qint64 Day::first(MachineType type)

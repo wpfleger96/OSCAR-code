@@ -285,6 +285,7 @@ private slots:
 
     bool rejectToggleSessionEnable(Session * sess);
 
+    void onShareSessionClick();
     void doToggleSession(Session *);
 
     void on_eventsCombo_activated(int index);
@@ -383,6 +384,7 @@ private:
     QIcon * icon_warning;
 
     SessionBar * sessionbar;
+    QPushButton * btnExportJson;
     MyLabel * dateDisplay;
 
     MyTextBrowser * webView;
